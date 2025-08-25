@@ -1,0 +1,26 @@
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+
+// https://vitejs.dev/config/
+export default defineConfig({
+  plugins: [react()],
+  optimizeDeps: {
+    exclude: ['lucide-react'],
+  },
+  server: {
+    host: true, // listen on all addresses, enables LAN access
+    port: 5173,
+    strictPort: true,
+    allowedHosts: true, // allow any reverse-proxied/tunnel host like *.loca.lt, *.ngrok.io
+    proxy: {
+      '/api': {
+        target: 'https://c23f03ac13b7.ngrok-free.app',
+        changeOrigin: true,
+        secure: true,
+        headers: {
+          'ngrok-skip-browser-warning': 'true',
+        },
+      },
+    },
+  },
+});

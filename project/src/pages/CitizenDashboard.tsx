@@ -1,0 +1,414 @@
+import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Plus, MapPin, Clock, CheckCircle, AlertTriangle, TrendingUp } from 'lucide-react';
+import DashboardLayout from '../components/DashboardLayout';
+import StatCard from '../components/StatCard';
+import IssueCard from '../components/IssueCard';
+import api from '../api/config';
+import { motion } from 'framer-motion';
+import ApiTest from '../components/ApiTest';
+
+const CitizenDashboard: React.FC = () => {
+  const navigate = useNavigate();
+  const [issues, setIssues] = useState([
+    {
+      id: '1',
+      title: 'Broken Streetlight',
+      description: 'Streetlight on Main St has been flickering for weeks',
+      status: 'in-progress',
+      priority: 'medium',
+      location: 'Main Street & 1st Ave',
+      createdAt: new Date(Date.now() - 86400000),
+      assignedTo: 'Electric Works Co.',
+      estimatedCompletion: new Date(Date.now() + 172800000)
+    },
+    {
+      id: '2',
+      title: 'Pothole on Oak Avenue',
+      description: 'Large pothole causing traffic issues',
+      status: 'resolved',
+      priority: 'high',
+      location: 'Oak Avenue & 3rd St',
+      createdAt: new Date(Date.now() - 259200000),
+      resolvedAt: new Date(Date.now() - 86400000)
+    },
+    {
+      id: '3',
+      title: 'Graffiti Removal Needed',
+      description: 'Graffiti on bus stop needs cleaning',
+      status: 'pending',
+      priority: 'low',
+      location: 'Bus Stop #47',
+      createdAt: new Date(Date.now() - 43200000)
+    }
+  ]);
+
+  const [animateCards, setAnimateCards] = useState(false);
+  const [aiMatches, setAiMatches] = useState<any[]>([]);
+  const [aiAnalytics, setAiAnalytics] = useState<any>(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+
+  const [payments, setPayments] = useState([]);
+  const [sensors, setSensors] = useState([]);
+  const [verifications, setVerifications] = useState([]);
+  const [broadcast, setBroadcast] = useState<any | null>(null);
+  const [polls, setPolls] = useState<any[]>([]);
+  const [transport, setTransport] = useState<any>(null);
+  const [leaderboard, setLeaderboard] = useState<any[]>([]);
+
+  useEffect(() => {
+    setAnimateCards(true);
+  }, []);
+
+  useEffect(() => {
+    setAiLoading(true);
+    setAiError(null);
+    // Example: Citizen looking for 'plumbing' and 'painting'
+    Promise.all([
+      api.post('/match', { userType: 'citizen', interests: ['plumbing', 'painting'] }),
+      api.get('/analytics')
+    ])
+      .then(([matchRes, analyticsRes]) => {
+        setAiMatches(matchRes.data.matches);
+        setAiAnalytics(analyticsRes.data);
+        setAiLoading(false);
+      })
+      .catch(err => {
+        setAiError('Failed to fetch AI data');
+        setAiLoading(false);
+      });
+  }, []);
+
+  // Fetch payments
+  useEffect(() => {
+    api.get('/payments').then(res => setPayments(res.data));
+  }, []);
+  // Fetch sensors (auto-refresh)
+  useEffect(() => {
+    const fetchSensors = () => api.get('/sensors').then(res => setSensors(res.data));
+    fetchSensors();
+    const interval = setInterval(fetchSensors, 5000);
+    return () => clearInterval(interval);
+  }, []);
+  // Broadcast
+  useEffect(() => {
+    const fetchBroadcast = () => api.get('/emergency-broadcasts/active').then(res => setBroadcast(res.data));
+    fetchBroadcast();
+    const t = setInterval(fetchBroadcast, 15000);
+    return () => clearInterval(t);
+  }, []);
+  // Polls
+  useEffect(() => {
+    api.get('/polls').then(res => setPolls(res.data));
+  }, []);
+  // Transport
+  useEffect(() => {
+    api.get('/transport').then(res => setTransport(res.data));
+  }, []);
+  // Leaderboard
+  useEffect(() => {
+    api.get('/gamification/leaderboard').then(res => setLeaderboard(res.data));
+  }, []);
+  // Fetch verifications
+  useEffect(() => {
+    api.get('/verifications').then(res => setVerifications(res.data));
+  }, []);
+  const handleApprove = async (id) => {
+    await api.patch(`/verifications/${id}`, { status: 'approved' });
+    setVerifications(vs => vs.map(v => v.id === id ? { ...v, status: 'approved' } : v));
+  };
+
+  const stats = [
+    {
+      title: 'Issues Reported',
+      value: '12',
+      change: '+3',
+      trend: 'up',
+      icon: <AlertTriangle className="w-6 h-6" />,
+      color: 'blue'
+    },
+    {
+      title: 'Resolved Issues',
+      value: '8',
+      change: '+2',
+      trend: 'up',
+      icon: <CheckCircle className="w-6 h-6" />,
+      color: 'green'
+    },
+    {
+      title: 'In Progress',
+      value: '3',
+      change: '0',
+      trend: 'neutral',
+      icon: <Clock className="w-6 h-6" />,
+      color: 'yellow'
+    },
+    {
+      title: 'Community Score',
+      value: '95',
+      change: '+5',
+      trend: 'up',
+      icon: <TrendingUp className="w-6 h-6" />,
+      color: 'purple'
+    }
+  ];
+
+  return (
+    <DashboardLayout title="Citizen Dashboard">
+      <div className="space-y-6">
+        {/* Quick Actions */}
+        <div className="bg-gradient-to-r from-blue-600 to-blue-700 rounded-xl p-6 text-white">
+          <div className="flex flex-col md:flex-row items-center justify-between">
+            <div>
+              <h2 className="text-2xl font-bold mb-2">Report a New Issue</h2>
+              <p className="text-blue-100">Help improve your community by reporting issues</p>
+            </div>
+            <button
+              onClick={() => navigate('/report-issue')}
+              className="mt-4 md:mt-0 bg-green-500 hover:bg-green-600 text-white px-6 py-3 rounded-lg font-semibold flex items-center gap-2 transition-all duration-300 transform hover:scale-105"
+            >
+              <Plus className="w-5 h-5" />
+              Report Issue
+            </button>
+          </div>
+        </div>
+
+        {/* API Test */}
+        <ApiTest />
+
+        {/* Stats Cards */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+          {stats.map((stat, index) => (
+            <motion.div
+              key={stat.title}
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: animateCards ? 1 : 0, y: animateCards ? 0 : 20 }}
+              transition={{ delay: index * 0.1 }}
+            >
+              <StatCard {...stat} />
+            </motion.div>
+          ))}
+        </div>
+
+        {/* Recent Issues */}
+        <div className="bg-white rounded-xl shadow-lg p-6">
+          <div className="flex items-center justify-between mb-6">
+            <h3 className="text-xl font-semibold text-gray-800">Your Recent Issues</h3>
+            <button className="text-blue-600 hover:text-blue-700 font-medium transition-colors duration-300">
+              View All
+            </button>
+          </div>
+
+          <div className="space-y-4">
+            {issues.map((issue, index) => (
+              <div
+                key={issue.id}
+                className={`transform transition-all duration-500 ${
+                  animateCards ? 'opacity-100 translate-x-0' : 'opacity-0 translate-x-4'
+                }`}
+                style={{ transitionDelay: `${(index + 4) * 0.1}s` }}
+              >
+                <IssueCard issue={issue} />
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Emergency Broadcast Banner */}
+        {broadcast && (
+          <div className={`p-4 rounded border ${broadcast.severity === 'high' ? 'bg-red-50 border-red-200 text-red-800' : 'bg-yellow-50 border-yellow-200 text-yellow-800'}`}>
+            <div className="flex items-center justify-between">
+              <div>
+                <strong>Emergency:</strong> {broadcast.message}
+                <div className="text-xs opacity-75">Expires: {new Date(broadcast.expiresAt).toLocaleString()}</div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Community Activity */}
+        <div className="bg-white rounded-xl shadow-lg p-6">
+          <h3 className="text-xl font-semibold text-gray-800 mb-6">Community Activity</h3>
+          
+          <div className="space-y-4">
+            {[
+              {
+                type: 'resolved',
+                message: 'Traffic light issue on Pine St was resolved',
+                time: '2 hours ago',
+                user: 'Sarah Johnson'
+              },
+              {
+                type: 'reported',
+                message: 'New pothole reported on Cedar Ave',
+                time: '4 hours ago',
+                user: 'Mike Chen'
+              },
+              {
+                type: 'assigned',
+                message: 'Graffiti cleanup assigned to CleanCity Services',
+                time: '6 hours ago',
+                user: 'City Authority'
+              }
+            ].map((activity, index) => (
+              <div
+                key={index}
+                className={`flex items-start gap-4 p-4 bg-gray-50 rounded-lg transform transition-all duration-500 ${
+                  animateCards ? 'opacity-100 translate-x-0' : 'opacity-0 translate-x-4'
+                }`}
+                style={{ transitionDelay: `${(index + 7) * 0.1}s` }}
+              >
+                <div className={`w-3 h-3 rounded-full mt-2 ${
+                  activity.type === 'resolved' ? 'bg-green-500' :
+                  activity.type === 'reported' ? 'bg-blue-500' : 'bg-yellow-500'
+                }`}></div>
+                <div className="flex-1">
+                  <p className="text-gray-800">{activity.message}</p>
+                  <div className="flex items-center gap-4 mt-1 text-sm text-gray-500">
+                    <span>{activity.user}</span>
+                    <span>•</span>
+                    <span>{activity.time}</span>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Transport Optimization & Smart Ticketing */}
+        <section className="my-8 p-6 bg-white rounded shadow">
+          <h2 className="text-2xl font-bold mb-4">Public Transport Updates</h2>
+          {transport ? (
+            <ul className="list-disc pl-5 text-sm">
+              {transport.routes.map((r:any) => (
+                <li key={r.id} className="mb-1">
+                  <span className="font-medium">{r.name}</span> — next: {r.nextArrivals.join(', ')} — occ: {r.occupancy}%
+                  <div className="text-gray-600">Info: {r.suggestedAction}</div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="text-gray-500">Loading transport data…</div>
+          )}
+        </section>
+
+        {/* AI-powered Matching and Predictive Analytics Section */}
+        <section className="my-8 p-6 bg-white rounded shadow">
+          <h2 className="text-2xl font-bold mb-4">AI-powered Matching & Predictive Analytics</h2>
+          <p className="mb-2 text-gray-700">This section displays recommended matches and analytics powered by AI.</p>
+          {aiLoading ? (
+            <div className="text-blue-500">Loading AI data...</div>
+          ) : aiError ? (
+            <div className="text-red-500">{aiError}</div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div>
+                <h3 className="font-semibold mb-2">Recommended Matches</h3>
+                {aiMatches.length === 0 ? (
+                  <div className="text-gray-400">No matches found.</div>
+                ) : (
+                  <ul className="list-disc pl-5">
+                    {aiMatches.map((match: any) => (
+                      <li key={match.id} className="mb-1">{match.name} ({match.skills ? match.skills.join(', ') : ''})</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              <div>
+                <h3 className="font-semibold mb-2">Predictive Analytics</h3>
+                {aiAnalytics ? (
+                  <pre className="bg-gray-50 p-2 rounded text-xs text-gray-700">{JSON.stringify(aiAnalytics, null, 2)}</pre>
+                ) : (
+                  <div className="text-gray-400">No analytics data.</div>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+        {/* Blockchain Smart Contract Payments Section */}
+        <section className="my-8 p-6 bg-white rounded shadow">
+          <h2 className="text-2xl font-bold mb-4">Blockchain Smart Contract Payments</h2>
+          <p className="mb-2 text-gray-700">Recent blockchain payment transactions:</p>
+          <div className="overflow-x-auto">
+            <table className="min-w-full text-sm">
+              <thead><tr><th>From</th><th>To</th><th>Amount</th><th>Status</th><th>Tx Hash</th><th>Time</th></tr></thead>
+              <tbody>{payments.map(p => <tr key={p.id}><td>{p.from}</td><td>{p.to}</td><td>{p.amount}</td><td>{p.status}</td><td>{p.txHash}</td><td>{new Date(p.timestamp).toLocaleString()}</td></tr>)}</tbody>
+            </table>
+          </div>
+        </section>
+        {/* Smart Sensors and CCTV Dashboard Section */}
+        <section className="my-8 p-6 bg-white rounded shadow">
+          <h2 className="text-2xl font-bold mb-4">Smart Sensors & CCTV Dashboard</h2>
+          <p className="mb-2 text-gray-700">Live sensor and CCTV data (auto-refreshes):</p>
+          <div className="overflow-x-auto">
+            <table className="min-w-full text-sm">
+              <thead><tr><th>Type</th><th>Value</th><th>Location</th><th>Status</th><th>Time</th></tr></thead>
+              <tbody>{sensors.map(s => <tr key={s.id}><td>{s.type}</td><td>{s.value}</td><td>{s.location}</td><td>{s.status}</td><td>{new Date(s.timestamp).toLocaleString()}</td></tr>)}</tbody>
+            </table>
+          </div>
+        </section>
+        {/* Professional Verification and Certification Section */}
+        <section className="my-8 p-6 bg-white rounded shadow">
+          <h2 className="text-2xl font-bold mb-4">Professional Verification & Certification</h2>
+          <p className="mb-2 text-gray-700">Pending professional verifications:</p>
+          <div className="overflow-x-auto">
+            <table className="min-w-full text-sm">
+              <thead><tr><th>Name</th><th>Status</th><th>Action</th></tr></thead>
+              <tbody>{verifications.map(v => <tr key={v.id}><td>{v.name}</td><td>{v.status}</td><td>{v.status === 'pending' && <button className="px-2 py-1 bg-green-500 text-white rounded" onClick={() => handleApprove(v.id)}>Approve</button>}</td></tr>)}</tbody>
+            </table>
+          </div>
+        </section>
+        {/* Citizen Engagement: Polls + Leaderboard */}
+        <section className="my-8 p-6 bg-white rounded shadow">
+          <h2 className="text-2xl font-bold mb-4">Citizen Engagement</h2>
+          <div className="grid md:grid-cols-2 gap-6">
+            <div>
+              <h3 className="font-semibold mb-2">Active Polls</h3>
+              {polls.length === 0 ? (
+                <div className="text-gray-500">No active polls.</div>
+              ) : (
+                polls.map((p:any) => (
+                  <div key={p.id} className="border rounded p-3 mb-3">
+                    <div className="font-medium">{p.question}</div>
+                    <div className="text-xs text-gray-500">Closes {new Date(p.closesAt).toLocaleString()}</div>
+                    <div className="mt-2 space-y-2">
+                      {p.options.map((o:any) => (
+                        <button key={o.id} onClick={async ()=>{
+                          await api.post(`/polls/${p.id}/vote`, { optionId: o.id });
+                          const res = await api.get('/polls');
+                          setPolls(res.data);
+                        }} className="w-full text-left px-3 py-2 bg-gray-50 hover:bg-gray-100 rounded border">
+                          {o.text} — {o.votes} votes
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+            <div>
+              <h3 className="font-semibold mb-2">Leaderboard</h3>
+              <ol className="list-decimal pl-5 text-sm">
+                {leaderboard.map((u:any, idx:number) => (
+                  <li key={u.id} className="mb-1">
+                    <span className="font-medium">{u.user}</span> — {u.points} pts <span className="text-gray-500">[{u.badges.join(', ')}]</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </div>
+        </section>
+
+        {/* Citizen Engagement Features Section */}
+        <section className="my-8 p-6 bg-white rounded shadow">
+          <h2 className="text-2xl font-bold mb-4">Citizen Engagement Features</h2>
+          <p className="mb-2 text-gray-700">This section will host polls, surveys, and consultations for citizens.</p>
+          <div className="border border-dashed border-gray-300 p-4 rounded text-center text-gray-400">[Polls, Surveys & Consultations UI Coming Soon]</div>
+        </section>
+      </div>
+    </DashboardLayout>
+  );
+};
+
+export default CitizenDashboard;
