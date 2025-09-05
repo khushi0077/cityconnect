@@ -5,6 +5,7 @@ import DashboardLayout from '../components/DashboardLayout';
 import StatCard from '../components/StatCard';
 import api from '../api/config';
 import { motion } from 'framer-motion';
+import { fetchMatches, fetchAnalytics, fetchPayments, fetchSensors, fetchBroadcast, fetchTransport, fetchLeaderboard, fetchVerifications, fetchJobs, fetchMyJobs } from '../api/dataSources';
 
 const ProfessionalDashboard: React.FC = () => {
   const navigate = useNavigate();
@@ -27,17 +28,16 @@ const ProfessionalDashboard: React.FC = () => {
   useEffect(() => {
     setAiLoading(true);
     setAiError(null);
-    // Example: Professional looking for 'carpentry' and 'plumbing' jobs
     Promise.all([
-      api.post('/match', { userType: 'professional', interests: ['carpentry', 'plumbing'] }),
-      api.get('/analytics')
+      fetchMatches('professional', ['carpentry', 'plumbing']),
+      fetchAnalytics()
     ])
       .then(([matchRes, analyticsRes]) => {
-        setAiMatches(matchRes.data.matches);
-        setAiAnalytics(analyticsRes.data);
+        setAiMatches(matchRes.matches);
+        setAiAnalytics(analyticsRes);
         setAiLoading(false);
       })
-      .catch(err => {
+      .catch(() => {
         setAiError('Failed to fetch AI data');
         setAiLoading(false);
       });
@@ -45,33 +45,33 @@ const ProfessionalDashboard: React.FC = () => {
 
   // Fetch payments
   useEffect(() => {
-    api.get('/payments').then(res => setPayments(res.data));
+    fetchPayments().then(setPayments);
   }, []);
   // Fetch sensors (auto-refresh)
   useEffect(() => {
-    const fetchSensors = () => api.get('/sensors').then(res => setSensors(res.data));
-    fetchSensors();
-    const interval = setInterval(fetchSensors, 5000);
+    const pull = () => fetchSensors().then(setSensors);
+    pull();
+    const interval = setInterval(pull, 5000);
     return () => clearInterval(interval);
   }, []);
   // Broadcast
   useEffect(() => {
-    const fetchBroadcast = () => api.get('/emergency-broadcasts/active').then(res => setBroadcast(res.data));
-    fetchBroadcast();
-    const t = setInterval(fetchBroadcast, 15000);
+    const pull = () => fetchBroadcast().then(setBroadcast);
+    pull();
+    const t = setInterval(pull, 15000);
     return () => clearInterval(t);
   }, []);
   // Transport
   useEffect(() => {
-    api.get('/transport').then(res => setTransport(res.data));
+    fetchTransport().then(setTransport);
   }, []);
   // Leaderboard
   useEffect(() => {
-    api.get('/gamification/leaderboard').then(res => setLeaderboard(res.data));
+    fetchLeaderboard().then(setLeaderboard);
   }, []);
   // Fetch verifications
   useEffect(() => {
-    api.get('/verifications').then(res => setVerifications(res.data));
+    fetchVerifications().then(setVerifications);
   }, []);
   const handleApprove = async (id) => {
     await api.patch(`/verifications/${id}`, { status: 'approved' });

@@ -1,0 +1,6 @@
+{
+  "appId": "com.haavi.cityconnect",
+  "appName": "CityConnect",
+  "webDir": "www",
+  "bundledWebRuntime": false
+}

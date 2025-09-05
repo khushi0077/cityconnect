@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Menu, X, Bell, User, LogIn, Home, Users, Building, Shield, Brain, CreditCard, Camera, CheckCircle, MessageSquare } from 'lucide-react';
+import { Menu, X, Bell, User, LogIn, Home, Users, Building, Shield, Brain, CreditCard, Camera, CheckCircle, MessageSquare, Settings } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { useUser } from '../context/UserContext';
-import { useNotifications } from '../context/NotificationContext';
+import { useUser } from '../contexts/UserContext';
+import { useNotifications } from '../contexts/NotificationContext';
 import NotificationPanel from './NotificationPanel';
 
 const Navbar: React.FC = () => {
@@ -33,7 +33,7 @@ const Navbar: React.FC = () => {
     <motion.nav
       initial={{ y: -100 }}
       animate={{ y: 0 }}
-      className="bg-white shadow-lg sticky top-0 z-50"
+      className="bg-glass shadow-lg sticky top-0 z-50"
     >
       <div className="container mx-auto px-4">
         <div className="flex justify-between items-center py-4">
@@ -136,9 +136,11 @@ const Navbar: React.FC = () => {
                     whileHover={{ scale: 1.1 }}
                     whileTap={{ scale: 0.9 }}
                     onClick={() => setShowNotifications(!showNotifications)}
-                    className="relative p-2 text-gray-600 hover:text-blue-600 transition-colors duration-300"
+                    className="relative p-1 text-gray-600 hover:text-blue-600 transition-colors duration-300"
                   >
-                    <Bell className="w-6 h-6" />
+                    <span className="p-2 rounded-full bg-gradient-to-r from-blue-500 to-green-500 text-white shadow-sm">
+                      <Bell className="w-4 h-4" />
+                    </span>
                     {unreadCount > 0 && (
                       <motion.span
                         initial={{ scale: 0 }}
@@ -190,6 +192,15 @@ const Navbar: React.FC = () => {
                           className="w-full text-left px-4 py-2 hover:bg-gray-100 transition-colors duration-300"
                         >
                           Dashboard
+                        </button>
+                        <button
+                          onClick={() => {
+                            navigate('/settings');
+                            setShowUserMenu(false);
+                          }}
+                          className="w-full text-left px-4 py-2 hover:bg-gray-100 transition-colors duration-300 flex items-center gap-2"
+                        >
+                          <Settings className="w-4 h-4" /> Settings
                         </button>
                         <button
                           onClick={() => {

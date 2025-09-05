@@ -8,6 +8,7 @@ import Footer from '../components/Footer';
 const LandingPage: React.FC = () => {
   const navigate = useNavigate();
   const [animateElements, setAnimateElements] = useState(false);
+  const [showFeatures, setShowFeatures] = useState(false);
 
   useEffect(() => {
     setAnimateElements(true);
@@ -178,7 +179,7 @@ const LandingPage: React.FC = () => {
               <motion.button
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.95 }}
-                onClick={() => navigate('/citizen-dashboard')}
+                onClick={() => navigate('/features')}
                 className="bg-white bg-opacity-10 backdrop-blur-sm hover:bg-opacity-20 text-white px-8 py-4 rounded-xl font-semibold text-lg flex items-center space-x-2 border border-white border-opacity-30 transition-all duration-300"
               >
                 <Play className="w-5 h-5" />
@@ -429,6 +430,7 @@ const LandingPage: React.FC = () => {
         </div>
       </section>
 
+      
       <Footer />
     </div>
   );

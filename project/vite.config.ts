@@ -10,7 +10,7 @@ export default defineConfig({
   server: {
     host: true, // listen on all addresses, enables LAN access
     port: 5173,
-    strictPort: true,
+    strictPort: false, // allow Vite to pick a free port if 5173 is busy
     allowedHosts: true, // allow any reverse-proxied/tunnel host like *.loca.lt, *.ngrok.io
     proxy: {
       '/api': {

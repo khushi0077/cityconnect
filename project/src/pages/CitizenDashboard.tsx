@@ -6,42 +6,13 @@ import StatCard from '../components/StatCard';
 import IssueCard from '../components/IssueCard';
 import api from '../api/config';
 import { motion } from 'framer-motion';
-import ApiTest from '../components/ApiTest';
+import { fetchMatches, fetchAnalytics, fetchPayments, fetchSensors, fetchBroadcast, fetchPolls, fetchTransport, fetchLeaderboard, fetchVerifications, fetchIssues, fetchCommunityActivity, normalizeIssue, normalizeActivity, SECUNDERABAD, haversineKm } from '../api/dataSources';
+import { rtdb, auth } from '../components/firebase/firebase';
+import { onValue, ref as dbRef, query as dbQuery, orderByChild, limitToLast } from 'firebase/database';
 
 const CitizenDashboard: React.FC = () => {
   const navigate = useNavigate();
-  const [issues, setIssues] = useState([
-    {
-      id: '1',
-      title: 'Broken Streetlight',
-      description: 'Streetlight on Main St has been flickering for weeks',
-      status: 'in-progress',
-      priority: 'medium',
-      location: 'Main Street & 1st Ave',
-      createdAt: new Date(Date.now() - 86400000),
-      assignedTo: 'Electric Works Co.',
-      estimatedCompletion: new Date(Date.now() + 172800000)
-    },
-    {
-      id: '2',
-      title: 'Pothole on Oak Avenue',
-      description: 'Large pothole causing traffic issues',
-      status: 'resolved',
-      priority: 'high',
-      location: 'Oak Avenue & 3rd St',
-      createdAt: new Date(Date.now() - 259200000),
-      resolvedAt: new Date(Date.now() - 86400000)
-    },
-    {
-      id: '3',
-      title: 'Graffiti Removal Needed',
-      description: 'Graffiti on bus stop needs cleaning',
-      status: 'pending',
-      priority: 'low',
-      location: 'Bus Stop #47',
-      createdAt: new Date(Date.now() - 43200000)
-    }
-  ]);
+  const [issues, setIssues] = useState<any[]>([]);
 
   const [animateCards, setAnimateCards] = useState(false);
   const [aiMatches, setAiMatches] = useState<any[]>([]);
@@ -56,25 +27,68 @@ const CitizenDashboard: React.FC = () => {
   const [polls, setPolls] = useState<any[]>([]);
   const [transport, setTransport] = useState<any>(null);
   const [leaderboard, setLeaderboard] = useState<any[]>([]);
+  const [myReports, setMyReports] = useState<any[]>([]);
 
   useEffect(() => {
     setAnimateCards(true);
   }, []);
 
+  // Stream user's reports from RTDB
+  useEffect(() => {
+    const u = auth.currentUser;
+    if (!u) return;
+    const q = dbQuery(dbRef(rtdb, `reports/${u.uid}`), orderByChild('timestamp'), limitToLast(50));
+    const off = onValue(q, (snap) => {
+      const val = snap.val() || {};
+      const arr = Object.entries(val).map(([id, v]: any) => ({
+        id,
+        title: v.title || 'Report',
+        description: v.description || '',
+        status: v.status || 'pending',
+        priority: v.priority || 'medium',
+        location: v.location || 'Secunderabad',
+        createdAt: new Date(v.timestamp || Date.now()),
+      })).sort((a: any, b: any) => (b.createdAt as any) - (a.createdAt as any));
+      setMyReports(arr);
+    });
+    return () => off();
+  }, []);
+
+  // Recent issues from API near Secunderabad
+  useEffect(() => {
+    let mounted = true;
+    const pull = async () => {
+      try {
+        const arr = await fetchIssues();
+        const norm = (Array.isArray(arr) ? arr : []).map(normalizeIssue);
+        const withDist = norm.map((i: any) => ({ ...i, _dist: (i.lat && i.lng) ? haversineKm({ lat: i.lat, lng: i.lng }, SECUNDERABAD) : Infinity }));
+        const chosen = withDist
+          .sort((a,b) => a._dist - b._dist)
+          .filter(i => i._dist <= 50 || i._dist === Infinity)
+          .slice(0, 5);
+        if (mounted) setIssues(chosen);
+      } catch {
+        // leave empty if API not available; UI remains stable
+      }
+    };
+    pull();
+    const t = setInterval(pull, 15000);
+    return () => { mounted = false; clearInterval(t); };
+  }, []);
+
   useEffect(() => {
     setAiLoading(true);
     setAiError(null);
-    // Example: Citizen looking for 'plumbing' and 'painting'
     Promise.all([
-      api.post('/match', { userType: 'citizen', interests: ['plumbing', 'painting'] }),
-      api.get('/analytics')
+      fetchMatches('citizen', ['plumbing', 'painting']),
+      fetchAnalytics()
     ])
       .then(([matchRes, analyticsRes]) => {
-        setAiMatches(matchRes.data.matches);
-        setAiAnalytics(analyticsRes.data);
+        setAiMatches(matchRes.matches);
+        setAiAnalytics(analyticsRes);
         setAiLoading(false);
       })
-      .catch(err => {
+      .catch(() => {
         setAiError('Failed to fetch AI data');
         setAiLoading(false);
       });
@@ -82,37 +96,37 @@ const CitizenDashboard: React.FC = () => {
 
   // Fetch payments
   useEffect(() => {
-    api.get('/payments').then(res => setPayments(res.data));
+    fetchPayments().then(setPayments);
   }, []);
   // Fetch sensors (auto-refresh)
   useEffect(() => {
-    const fetchSensors = () => api.get('/sensors').then(res => setSensors(res.data));
-    fetchSensors();
-    const interval = setInterval(fetchSensors, 5000);
+    const pull = () => fetchSensors().then(setSensors);
+    pull();
+    const interval = setInterval(pull, 5000);
     return () => clearInterval(interval);
   }, []);
   // Broadcast
   useEffect(() => {
-    const fetchBroadcast = () => api.get('/emergency-broadcasts/active').then(res => setBroadcast(res.data));
-    fetchBroadcast();
-    const t = setInterval(fetchBroadcast, 15000);
+    const pull = () => fetchBroadcast().then(setBroadcast);
+    pull();
+    const t = setInterval(pull, 15000);
     return () => clearInterval(t);
   }, []);
   // Polls
   useEffect(() => {
-    api.get('/polls').then(res => setPolls(res.data));
+    fetchPolls().then(setPolls);
   }, []);
   // Transport
   useEffect(() => {
-    api.get('/transport').then(res => setTransport(res.data));
+    fetchTransport().then(setTransport);
   }, []);
   // Leaderboard
   useEffect(() => {
-    api.get('/gamification/leaderboard').then(res => setLeaderboard(res.data));
+    fetchLeaderboard().then(setLeaderboard);
   }, []);
   // Fetch verifications
   useEffect(() => {
-    api.get('/verifications').then(res => setVerifications(res.data));
+    fetchVerifications().then(setVerifications);
   }, []);
   const handleApprove = async (id) => {
     await api.patch(`/verifications/${id}`, { status: 'approved' });
@@ -174,9 +188,6 @@ const CitizenDashboard: React.FC = () => {
           </div>
         </div>
 
-        {/* API Test */}
-        <ApiTest />
-
         {/* Stats Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
           {stats.map((stat, index) => (
@@ -195,13 +206,13 @@ const CitizenDashboard: React.FC = () => {
         <div className="bg-white rounded-xl shadow-lg p-6">
           <div className="flex items-center justify-between mb-6">
             <h3 className="text-xl font-semibold text-gray-800">Your Recent Issues</h3>
-            <button className="text-blue-600 hover:text-blue-700 font-medium transition-colors duration-300">
+            <button onClick={() => navigate('/my-reports')} className="text-blue-600 hover:text-blue-700 font-medium transition-colors duration-300">
               View All
             </button>
           </div>
 
           <div className="space-y-4">
-            {issues.map((issue, index) => (
+            {myReports.map((issue, index) => (
               <div
                 key={issue.id}
                 className={`transform transition-all duration-500 ${
@@ -230,49 +241,37 @@ const CitizenDashboard: React.FC = () => {
         {/* Community Activity */}
         <div className="bg-white rounded-xl shadow-lg p-6">
           <h3 className="text-xl font-semibold text-gray-800 mb-6">Community Activity</h3>
-          
           <div className="space-y-4">
-            {[
-              {
-                type: 'resolved',
-                message: 'Traffic light issue on Pine St was resolved',
-                time: '2 hours ago',
-                user: 'Sarah Johnson'
-              },
-              {
-                type: 'reported',
-                message: 'New pothole reported on Cedar Ave',
-                time: '4 hours ago',
-                user: 'Mike Chen'
-              },
-              {
-                type: 'assigned',
-                message: 'Graffiti cleanup assigned to CleanCity Services',
-                time: '6 hours ago',
-                user: 'City Authority'
-              }
-            ].map((activity, index) => (
-              <div
-                key={index}
-                className={`flex items-start gap-4 p-4 bg-gray-50 rounded-lg transform transition-all duration-500 ${
-                  animateCards ? 'opacity-100 translate-x-0' : 'opacity-0 translate-x-4'
-                }`}
-                style={{ transitionDelay: `${(index + 7) * 0.1}s` }}
-              >
-                <div className={`w-3 h-3 rounded-full mt-2 ${
-                  activity.type === 'resolved' ? 'bg-green-500' :
-                  activity.type === 'reported' ? 'bg-blue-500' : 'bg-yellow-500'
-                }`}></div>
-                <div className="flex-1">
-                  <p className="text-gray-800">{activity.message}</p>
-                  <div className="flex items-center gap-4 mt-1 text-sm text-gray-500">
-                    <span>{activity.user}</span>
-                    <span>•</span>
-                    <span>{activity.time}</span>
+            {
+              // Fetch from API and filter near Secunderabad
+              // For simplicity, reuse issues as activity if activity endpoint is empty
+            }
+            {issues.length === 0 ? (
+              <div className="text-gray-500">No recent activity found.</div>
+            ) : (
+              issues.slice(0, 3).map((activity: any, index: number) => (
+                <div
+                  key={activity.id ?? index}
+                  className={`flex items-start gap-4 p-4 bg-gray-50 rounded-lg transform transition-all duration-500 ${
+                    animateCards ? 'opacity-100 translate-x-0' : 'opacity-0 translate-x-4'
+                  }`}
+                  style={{ transitionDelay: `${(index + 7) * 0.1}s` }}
+                >
+                  <div className={`w-3 h-3 rounded-full mt-2 ${
+                    activity.status === 'resolved' ? 'bg-green-500' :
+                    activity.status === 'pending' ? 'bg-yellow-500' : 'bg-blue-500'
+                  }`}></div>
+                  <div className="flex-1">
+                    <p className="text-gray-800">{activity.title || activity.message}</p>
+                    <div className="flex items-center gap-4 mt-1 text-sm text-gray-500">
+                      <span>{activity.location || 'Secunderabad area'}</span>
+                      <span>•</span>
+                      <span>{new Date(activity.createdAt ?? Date.now()).toLocaleString()}</span>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </div>
 

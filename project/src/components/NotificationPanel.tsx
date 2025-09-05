@@ -1,7 +1,7 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 import { X, CheckCircle, AlertTriangle, Info, AlertCircle, Clock, Bell } from 'lucide-react';
-import { useNotifications } from '../context/NotificationContext';
+import { useNotifications } from '../contexts/NotificationContext';
 
 interface NotificationPanelProps {
   onClose: () => void;

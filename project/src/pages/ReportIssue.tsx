@@ -1,9 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { MapPin, Camera, Send, ArrowLeft } from 'lucide-react';
-import { useNotifications } from '../context/NotificationContext';
+import { useNotifications } from '../contexts/NotificationContext';
 import axios from 'axios';
 import { MapWithRealtimeLocation, useLocation } from '../components/RealtimeLocation';
+import api from '../api/config';
+import { addLocalIssue, SECUNDERABAD } from '../api/dataSources';
+import { rtdb, auth } from '../components/firebase/firebase';
+import { ref as dbRef, set as dbSet } from 'firebase/database';
 
 const ReportIssue: React.FC = () => {
   const navigate = useNavigate();
@@ -120,11 +124,53 @@ const ReportIssue: React.FC = () => {
     setIsSubmitting(true);
 
     try {
-      const resp = await axios.post('/api/issues', {
-        ...formData,
-        photos
-      });
-      const issue = resp.data;
+      // Try remote first
+      let issue;
+      try {
+        const resp = await api.post('/issues', { ...formData, photos });
+        issue = resp.data;
+      } catch (e) {
+        // Fallback: save locally so it appears in dashboards immediately
+        const id = 'local-' + Math.random().toString(36).slice(2);
+        let lat = SECUNDERABAD.lat, lng = SECUNDERABAD.lng;
+        const parts = (formData.location || '').split(',');
+        if (parts.length === 2) {
+          const tlat = parseFloat(parts[0]);
+          const tlng = parseFloat(parts[1]);
+          if (isFinite(tlat) && isFinite(tlng)) { lat = tlat; lng = tlng; }
+        }
+        issue = {
+          id,
+          title: formData.title,
+          description: formData.description,
+          status: 'pending',
+          priority: formData.priority,
+          location: formData.address || 'Secunderabad',
+          createdAt: new Date().toISOString(),
+          photos,
+          lat,
+          lng,
+        };
+        addLocalIssue(issue);
+      }
+      try {
+        const user = auth.currentUser;
+        if (user) {
+          await dbSet(dbRef(rtdb, `reports/${user.uid}/${issue.id}`), {
+            title: issue.title,
+            description: issue.description || formData.description,
+            priority: issue.priority || formData.priority,
+            status: issue.status || 'pending',
+            location: issue.location || formData.address || 'Secunderabad',
+            lat: issue.lat ?? (coords?.lat ?? null),
+            lng: issue.lng ?? (coords?.lng ?? null),
+            photos: Array.isArray(photos) ? photos : [],
+            timestamp: Date.now(),
+          });
+        }
+      } catch (e) {
+        console.warn('RTDB write failed', e);
+      }
       addNotification({
         type: 'success',
         title: 'Issue Reported Successfully',

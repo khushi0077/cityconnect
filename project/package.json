@@ -13,6 +13,7 @@
     "@types/leaflet": "^1.9.20",
     "@types/react-beautiful-dnd": "^13.1.8",
     "axios": "^1.11.0",
+    "firebase": "^12.2.1",
     "framer-motion": "^12.23.9",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.344.0",

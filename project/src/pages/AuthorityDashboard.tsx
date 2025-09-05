@@ -4,8 +4,9 @@ import DashboardLayout from '../components/DashboardLayout';
 import StatCard from '../components/StatCard';
 import Chart from '../components/Chart';
 import { MapWithRealtimeLocation } from '../components/RealtimeLocation';
-import axios from 'axios';
 import { motion } from 'framer-motion';
+import api from '../api/config';
+import { fetchMatches, fetchAnalytics, fetchPayments, fetchSensors, fetchBroadcast, fetchPolls, fetchTransport, fetchLeaderboard, fetchVerifications, fetchIssues, normalizeIssue, SECUNDERABAD, haversineKm } from '../api/dataSources';
 
 const AuthorityDashboard: React.FC = () => {
   const [animateCards, setAnimateCards] = useState(false);
@@ -28,17 +29,16 @@ const AuthorityDashboard: React.FC = () => {
   useEffect(() => {
     setAiLoading(true);
     setAiError(null);
-    // Example: Authority as a citizen looking for 'plumbing' and 'painting'
     Promise.all([
-      axios.post('/api/match', { userType: 'citizen', interests: ['plumbing', 'painting'] }),
-      axios.get('/api/analytics')
+      fetchMatches('citizen', ['plumbing', 'painting']),
+      fetchAnalytics()
     ])
       .then(([matchRes, analyticsRes]) => {
-        setAiMatches(matchRes.data.matches);
-        setAiAnalytics(analyticsRes.data);
+        setAiMatches(matchRes.matches);
+        setAiAnalytics(analyticsRes);
         setAiLoading(false);
       })
-      .catch(err => {
+      .catch(() => {
         setAiError('Failed to fetch AI data');
         setAiLoading(false);
       });
@@ -46,42 +46,64 @@ const AuthorityDashboard: React.FC = () => {
 
   // Fetch payments
   useEffect(() => {
-    axios.get('/api/payments').then(res => setPayments(res.data));
+    fetchPayments().then(setPayments);
   }, []);
   // Fetch sensors (auto-refresh)
   useEffect(() => {
-    const fetchSensors = () => axios.get('/api/sensors').then(res => setSensors(res.data));
-    fetchSensors();
-    const interval = setInterval(fetchSensors, 5000);
+    const pull = () => fetchSensors().then(setSensors);
+    pull();
+    const interval = setInterval(pull, 5000);
     return () => clearInterval(interval);
   }, []);
   // Fetch emergency broadcast (auto-refresh)
   useEffect(() => {
-    const fetchBroadcast = () => axios.get('/api/emergency-broadcasts/active').then(res => setBroadcast(res.data));
-    fetchBroadcast();
-    const t = setInterval(fetchBroadcast, 15000);
+    const pull = () => fetchBroadcast().then(setBroadcast);
+    pull();
+    const t = setInterval(pull, 15000);
     return () => clearInterval(t);
   }, []);
   // Polls
   useEffect(() => {
-    axios.get('/api/polls').then(res => setPolls(res.data));
+    fetchPolls().then(setPolls);
   }, []);
   // Transport
   useEffect(() => {
-    axios.get('/api/transport').then(res => setTransport(res.data));
+    fetchTransport().then(setTransport);
   }, []);
   // Leaderboard
   useEffect(() => {
-    axios.get('/api/gamification/leaderboard').then(res => setLeaderboard(res.data));
+    fetchLeaderboard().then(setLeaderboard);
   }, []);
   // Fetch verifications
   useEffect(() => {
-    axios.get('/api/verifications').then(res => setVerifications(res.data));
+    fetchVerifications().then(setVerifications);
   }, []);
   const handleApprove = async (id) => {
-    await axios.patch(`/api/verifications/${id}`, { status: 'approved' });
+    await api.patch(`/verifications/${id}`, { status: 'approved' });
     setVerifications(vs => vs.map(v => v.id === id ? { ...v, status: 'approved' } : v));
   };
+
+  // Load issues near Secunderabad for table and map
+  useEffect(() => {
+    let mounted = true;
+    const pull = async () => {
+      try {
+        const arr = await fetchIssues();
+        const norm = (Array.isArray(arr) ? arr : []).map(normalizeIssue);
+        const withDist = norm.map((i: any) => ({ ...i, _dist: (i.lat && i.lng) ? haversineKm({ lat: i.lat, lng: i.lng }, SECUNDERABAD) : Infinity }));
+        const chosen = withDist
+          .filter(i => isFinite(i._dist) && i._dist <= 50)
+          .sort((a,b) => a._dist - b._dist)
+          .slice(0, 20);
+        if (mounted) setRecentIssues(chosen);
+      } catch {
+        // Keep empty if API not available
+      }
+    };
+    pull();
+    const t = setInterval(pull, 15000);
+    return () => { mounted = false; clearInterval(t); };
+  }, []);
 
   const stats = [
     {
@@ -118,35 +140,7 @@ const AuthorityDashboard: React.FC = () => {
     }
   ];
 
-  const recentIssues = [
-    {
-      id: '1',
-      title: 'Water Main Break',
-      location: 'Downtown District',
-      priority: 'high',
-      status: 'urgent',
-      reportedAt: '15 min ago',
-      coords: [40.7138, -74.0065]
-    },
-    {
-      id: '2',
-      title: 'Street Cleaning Request',
-      location: 'Park Avenue',
-      priority: 'medium',
-      status: 'pending',
-      reportedAt: '1 hour ago',
-      coords: [40.716, -74.002]
-    },
-    {
-      id: '3',
-      title: 'Broken Traffic Signal',
-      location: 'Main & Oak',
-      priority: 'high',
-      status: 'assigned',
-      reportedAt: '2 hours ago',
-      coords: [40.711, -74.01]
-    }
-  ];
+  const [recentIssues, setRecentIssues] = useState<any[]>([]);
 
   return (
     <DashboardLayout title="Authority Dashboard">
@@ -381,8 +375,8 @@ const AuthorityDashboard: React.FC = () => {
                     <div className="mt-2 space-y-2">
                       {p.options.map((o:any) => (
                         <button key={o.id} onClick={async ()=>{
-                          await axios.post(`/api/polls/${p.id}/vote`, { optionId: o.id });
-                          const res = await axios.get('/api/polls');
+                          await api.post(`/polls/${p.id}/vote`, { optionId: o.id });
+                          const res = await api.get('/polls');
                           setPolls(res.data);
                         }} className="w-full text-left px-3 py-2 bg-gray-50 hover:bg-gray-100 rounded border">
                           {o.text} — {o.votes} votes
@@ -426,7 +420,7 @@ const AuthorityDashboard: React.FC = () => {
           </h3>
           <MapWithRealtimeLocation
             height={320}
-            issues={recentIssues.filter(i => i.coords).map(i => ({ id: i.id, title: i.title, lat: i.coords[0], lng: i.coords[1] }))}
+            issues={recentIssues.filter(i => typeof i.lat === 'number' && typeof i.lng === 'number').map(i => ({ id: i.id, title: i.title, lat: i.lat, lng: i.lng }))}
           />
         </div>
       </div>

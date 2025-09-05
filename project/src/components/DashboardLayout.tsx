@@ -16,8 +16,8 @@ import {
   MapPin,
   MessageSquare
 } from 'lucide-react';
-import { useUser } from '../context/UserContext';
-import { useNotifications } from '../context/NotificationContext';
+import { useUser } from '../contexts/UserContext';
+import { useNotifications } from '../contexts/NotificationContext';
 import NotificationPanel from './NotificationPanel';
 import AssistantWidget from './AssistantWidget';
 
@@ -77,7 +77,7 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children, title, aiAn
   const navigationItems = getNavigationItems();
 
   return (
-    <div className="min-h-screen bg-gray-50 flex">
+    <div className="min-h-screen flex">
       {/* Sidebar */}
       <AnimatePresence>
         {(isSidebarOpen || window.innerWidth >= 1024) && (
@@ -177,7 +177,7 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children, title, aiAn
         <motion.header
           initial={{ y: -20, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
-          className="bg-white shadow-sm border-b px-6 py-4"
+          className="bg-glass shadow-sm border-b px-6 py-4"
         >
           <div className="flex items-center justify-between">
             <div className="flex items-center space-x-4">
@@ -218,10 +218,14 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children, title, aiAn
                 </AnimatePresence>
               </div>
 
-              {/* User Avatar */}
-              <div className="w-10 h-10 bg-blue-600 rounded-full flex items-center justify-center">
+              {/* User Avatar -> clickable for settings/profile */}
+              <button
+                onClick={() => navigate('/settings')}
+                className="w-10 h-10 bg-blue-600 rounded-full flex items-center justify-center hover:opacity-90"
+                title="Profile & Settings"
+              >
                 <User className="w-6 h-6 text-white" />
-              </div>
+              </button>
             </div>
           </div>
         </motion.header>
