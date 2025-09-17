@@ -10,6 +10,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@codetrix-studio/capacitor-google-auth": "^3.4.0-rc.4",
     "@types/leaflet": "^1.9.20",
     "@types/react-beautiful-dnd": "^13.1.8",
     "axios": "^1.11.0",

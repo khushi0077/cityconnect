@@ -7,10 +7,15 @@ import { MapWithRealtimeLocation, useLocation } from '../components/RealtimeLoca
 import api from '../api/config';
 import { addLocalIssue, SECUNDERABAD } from '../api/dataSources';
 import { rtdb, auth } from '../components/firebase/firebase';
+import { uploadIssueImage } from '../components/firebase/storage';
+import { useGamification } from '../contexts/gamification/useGamification';
 import { ref as dbRef, set as dbSet } from 'firebase/database';
+import ProfessionalSuggestions from '../components/ProfessionalSuggestions';
+import { pushGlobalNotification } from '../components/firebase/notifications';
 
 const ReportIssue: React.FC = () => {
   const navigate = useNavigate();
+  const { awardEvent } = useGamification();
   const { addNotification } = useNotifications();
   const [formData, setFormData] = useState({
     title: '',
@@ -21,9 +26,11 @@ const ReportIssue: React.FC = () => {
     address: ''
   });
   const [photos, setPhotos] = useState<string[]>([]);
+  const [uploading, setUploading] = useState(false);
   const { coords } = useLocation();
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [suggestions, setSuggestions] = useState<any[]>([]);
+  interface AISuggestion { category: string; confidence: number; reason?: string }
+  const [suggestions, setSuggestions] = useState<AISuggestion[]>([]);
   const [isSuggesting, setIsSuggesting] = useState(false);
 
   const reverseGeocode = async (lat: number, lng: number): Promise<string> => {
@@ -44,7 +51,7 @@ const ReportIssue: React.FC = () => {
         location: `${coords.lat.toFixed(6)}, ${coords.lng.toFixed(6)}`
       }));
     }
-  }, [coords]);
+  }, [coords, formData.location]);
 
   // Reverse geocode address when coordinates change
   useEffect(() => {
@@ -94,7 +101,7 @@ const ReportIssue: React.FC = () => {
         description: formData.description
       });
       setSuggestions(res.data?.suggestions || []);
-    } catch (e) {
+    } catch {
       addNotification({ type: 'error', title: 'AI Suggestion Failed', message: 'Could not fetch suggestions. Try again later.' });
     } finally {
       setIsSuggesting(false);
@@ -108,14 +115,34 @@ const ReportIssue: React.FC = () => {
     }));
   };
 
-  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
-    if (files) {
-      // Simulate photo upload
-      const newPhotos = Array.from(files).map((file, index) => 
-        `https://images.pexels.com/photos/2310904/pexels-photo-2310904.jpeg?auto=compress&cs=tinysrgb&w=400`
-      );
-      setPhotos(prev => [...prev, ...newPhotos]);
+    if (!files || files.length === 0) return;
+    const user = auth.currentUser;
+    if (!user) {
+      addNotification({ type: 'error', title: 'Auth Required', message: 'Please login before uploading images.' });
+      return;
+    }
+    setUploading(true);
+    try {
+      const uploaded: string[] = [];
+      for (const file of Array.from(files)) {
+        // Basic size limit (10MB)
+        if (file.size > 10 * 1024 * 1024) {
+          addNotification({ type: 'error', title: 'File Too Large', message: `${file.name} exceeds 10MB limit.` });
+          continue;
+        }
+        try {
+          const url = await uploadIssueImage(file, user.uid);
+          uploaded.push(url);
+        } catch (err) {
+          console.warn('Upload failed', err);
+          addNotification({ type: 'error', title: 'Upload Failed', message: `Could not upload ${file.name}` });
+        }
+      }
+      if (uploaded.length) setPhotos(prev => [...prev, ...uploaded]);
+    } finally {
+      setUploading(false);
     }
   };
 
@@ -129,7 +156,7 @@ const ReportIssue: React.FC = () => {
       try {
         const resp = await api.post('/issues', { ...formData, photos });
         issue = resp.data;
-      } catch (e) {
+      } catch {
         // Fallback: save locally so it appears in dashboards immediately
         const id = 'local-' + Math.random().toString(36).slice(2);
         let lat = SECUNDERABAD.lat, lng = SECUNDERABAD.lng;
@@ -171,11 +198,29 @@ const ReportIssue: React.FC = () => {
       } catch (e) {
         console.warn('RTDB write failed', e);
       }
+      const award = awardEvent('ISSUE_REPORTED', { issueId: issue.id, category: formData.category });
       addNotification({
         type: 'success',
         title: 'Issue Reported Successfully',
-        message: `Your ${formData.title} report has been submitted and assigned ID ${issue.id}`
+        message: `Your ${formData.title} report has been submitted (ID ${issue.id}). +${award?.pointsAwarded || 0} pts!`,
       });
+      // Broadcast global notification (non-blocking)
+      pushGlobalNotification({
+        type: 'info',
+        title: 'New Issue Reported',
+        message: `${formData.title} (${formData.category}) just reported.`
+      }).catch(()=>{/* ignore */});
+      // Bonus for FIRST_REPORT if it is the user's first entry
+      if (award && award.newTotal === award.pointsAwarded) {
+        const bonus = awardEvent('FIRST_REPORT', { issueId: issue.id });
+        if (bonus) {
+          addNotification({
+            type: 'info',
+            title: 'First Report Bonus',
+            message: `First report bonus: +${bonus.pointsAwarded} pts!`,
+          });
+        }
+      }
       navigate('/citizen-dashboard');
     } catch (err) {
       console.error('Issue submit failed', err);
@@ -323,6 +368,13 @@ const ReportIssue: React.FC = () => {
                   placeholder="Provide a detailed description of the issue, including when you noticed it and any relevant context"
                   required
                 />
+
+                {/* Professional Suggestions (AI match-making) */}
+                <ProfessionalSuggestions
+                  title={formData.title}
+                  description={formData.description}
+                  category={formData.category}
+                />
               </div>
 
               {/* Location */}
@@ -358,11 +410,11 @@ const ReportIssue: React.FC = () => {
                   <div className="mt-3">
                     <MapWithRealtimeLocation
                       height={280}
-                      selectedPosition={formData.location ? ((): [number, number] => {
-                        const [lat, lng] = formData.location.split(',').map(s => parseFloat(s.trim()));
-                        if (!isFinite(lat) || !isFinite(lng)) return null as any;
-                        return [lat, lng];
-                      })() : (coords ? [coords.lat, coords.lng] : null) as any}
+                      selectedPosition={formData.location ? ((): [number, number] | null => {
+                          const [lat, lng] = formData.location.split(',').map(s => parseFloat(s.trim()));
+                          if (!isFinite(lat) || !isFinite(lng)) return null;
+                          return [lat, lng];
+                        })() : (coords ? [coords.lat, coords.lng] : null)}
                       onSelectPosition={(ll) => {
                         setFormData(prev => ({
                           ...prev,
@@ -396,7 +448,7 @@ const ReportIssue: React.FC = () => {
                       className="hidden"
                     />
                   </label>
-                  <p className="text-sm text-gray-500 mt-2">PNG, JPG up to 10MB each</p>
+                  <p className="text-sm text-gray-500 mt-2">PNG, JPG up to 10MB each {uploading && <span className="text-blue-600 ml-2">Uploading…</span>}</p>
                 </div>
 
                 {photos.length > 0 && (

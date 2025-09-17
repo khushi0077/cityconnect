@@ -1,9 +1,13 @@
 import { auth, db } from "./firebase";
+import { Capacitor } from '@capacitor/core';
+import { nativeGoogleSignIn, nativeGoogleSignOut, isNativeGoogleAvailable } from './googleNative';
 import {
   createUserWithEmailAndPassword,
   GoogleAuthProvider,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signOut,
   sendPasswordResetEmail,
   updatePassword,
@@ -59,8 +63,37 @@ export const doSignInWithEmailAndPassword = async (email, password) => {
 
 // Sign in with Google popup (LOGIN path)
 export const doSignInWithGoogle = async () => {
-  const provider = new GoogleAuthProvider();
-  const result = await signInWithPopup(auth, provider);
+  // Determine environment
+  const isNative = Capacitor.isNativePlatform();
+  const webClientId = (import.meta?.env?.VITE_GOOGLE_WEB_CLIENT_ID || '').trim();
+  let result;
+  if (isNative && isNativeGoogleAvailable()) {
+    result = await nativeGoogleSignIn(webClientId || undefined);
+  } else {
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    try {
+      // Try redirect result first (in case we returned from a previous redirect)
+      const redirectResult = await getRedirectResult(auth);
+      if (redirectResult) {
+        result = redirectResult;
+      } else {
+        // Try popup first
+        result = await signInWithPopup(auth, provider);
+      }
+    } catch (e) {
+      const msg = String(e?.message || '').toLowerCase();
+      // Fallback to redirect if popup blocked or storage partitioning prevents popup flow
+      if (msg.includes('popup') || msg.includes('third-party') || msg.includes('blocked')) {
+        // Preserve intent
+        try { sessionStorage.setItem('cc:google:mode', 'login'); } catch {}
+        await signInWithRedirect(auth, provider);
+        // This will navigate away; return a pending promise to avoid further processing
+        return new Promise(() => {});
+      }
+      throw e;
+    }
+  }
   const ref = doc(db, "users", result.user.uid);
   try {
     const snap = await getDoc(ref);
@@ -87,15 +120,42 @@ export const doSignInWithGoogle = async () => {
 
 // Sign up with Google popup (SIGN-UP path – allows creating a profile)
 export const doSignUpWithGoogle = async () => {
-  const provider = new GoogleAuthProvider();
-  const result = await signInWithPopup(auth, provider);
-  // Ensure there is at least a base profile document
+  const isNative = Capacitor.isNativePlatform();
+  const webClientId = (import.meta?.env?.VITE_GOOGLE_WEB_CLIENT_ID || '').trim();
+  let result;
+  if (isNative && isNativeGoogleAvailable()) {
+    result = await nativeGoogleSignIn(webClientId || undefined);
+  } else {
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    try {
+      const redirectResult = await getRedirectResult(auth);
+      if (redirectResult) {
+        result = redirectResult;
+      } else {
+        result = await signInWithPopup(auth, provider);
+      }
+    } catch (e) {
+      const msg = String(e?.message || '').toLowerCase();
+      if (msg.includes('popup') || msg.includes('third-party') || msg.includes('blocked')) {
+        try { sessionStorage.setItem('cc:google:mode', 'signup'); } catch {}
+        await signInWithRedirect(auth, provider);
+        return new Promise(() => {});
+      }
+      throw e;
+    }
+  }
   await upsertUser(result.user);
   return result;
 };
 
 // Optional helpers
-export const doSignOut = () => signOut(auth);
+export const doSignOut = async () => {
+  if (Capacitor.isNativePlatform()) {
+    await nativeGoogleSignOut();
+  }
+  return signOut(auth);
+};
 export const doPasswordReset = (email) => sendPasswordResetEmail(auth, email);
 export const doPasswordChange = (password) => updatePassword(auth.currentUser, password);
 export const doSendEmailVerification = () => sendEmailVerification(auth.currentUser);

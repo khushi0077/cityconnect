@@ -80,7 +80,7 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children, title, aiAn
     <div className="min-h-screen flex">
       {/* Sidebar */}
       <AnimatePresence>
-        {(isSidebarOpen || window.innerWidth >= 1024) && (
+        {(isSidebarOpen || (typeof window !== 'undefined' && window.innerWidth >= 1024)) && (
           <motion.div
             initial={{ x: -300 }}
             animate={{ x: 0 }}
@@ -187,7 +187,19 @@ const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children, title, aiAn
               >
                 <Menu className="w-6 h-6" />
               </button>
-              <h1 className="text-2xl font-bold text-gray-800">{title}</h1>
+                <h1 className="text-2xl font-bold text-gray-800 flex items-center gap-4">
+                  {title}
+                  {/* Back to Home */}
+                  <button
+                    type="button"
+                    onClick={() => navigate('/')}
+                    className="group flex items-center gap-1 text-sm font-medium px-3 py-1.5 rounded-md border border-transparent bg-white/60 hover:bg-white hover:border-blue-200 shadow-sm transition-colors duration-200"
+                    title="Go to Home"
+                  >
+                    <Home className="w-4 h-4 text-blue-600 group-hover:scale-110 transition-transform" />
+                    <span className="hidden sm:inline text-blue-700">Home</span>
+                  </button>
+                </h1>
             </div>
 
             <div className="flex items-center space-x-4">

@@ -1,33 +1,76 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, MapPin, Clock, CheckCircle, AlertTriangle, TrendingUp } from 'lucide-react';
+import { Plus, Clock, CheckCircle, AlertTriangle, TrendingUp } from 'lucide-react';
+import TransportSuggestions from '../components/TransportSuggestions';
 import DashboardLayout from '../components/DashboardLayout';
+import GamificationSummary from '../components/GamificationSummary';
+import BadgeGallery from '../components/BadgeGallery';
 import StatCard from '../components/StatCard';
 import IssueCard from '../components/IssueCard';
 import api from '../api/config';
 import { motion } from 'framer-motion';
-import { fetchMatches, fetchAnalytics, fetchPayments, fetchSensors, fetchBroadcast, fetchPolls, fetchTransport, fetchLeaderboard, fetchVerifications, fetchIssues, fetchCommunityActivity, normalizeIssue, normalizeActivity, SECUNDERABAD, haversineKm } from '../api/dataSources';
-import { rtdb, auth } from '../components/firebase/firebase';
+import { fetchMatches, fetchAnalytics, fetchPayments, fetchSensors, fetchBroadcast, fetchPolls, fetchTransport, fetchLeaderboard, fetchVerifications, fetchIssues, normalizeIssue, SECUNDERABAD, haversineKm } from '../api/dataSources';
+import { rtdb, auth } from '../components/firebase/firebase.ts';
 import { onValue, ref as dbRef, query as dbQuery, orderByChild, limitToLast } from 'firebase/database';
+
+// ---- Domain Types ----
+interface Issue {
+  id: string;
+  title: string;
+  description: string;
+  status: 'pending' | 'in-progress' | 'resolved';
+  priority: 'low' | 'medium' | 'high';
+  location: string;
+  createdAt: Date;
+  lat?: number;
+  lng?: number;
+  _dist?: number;
+  message?: string; // for activity reuse
+}
+
+interface Match { id: string; name: string; skills?: string[] }
+interface AnalyticsData { skillCounts?: Record<string, number>; needCounts?: Record<string, number> }
+interface Payment { id: string; from: string; to: string; amount: number; status: string; txHash: string; timestamp: number }
+interface Sensor { id: string; type: string; value: number; location: string; status: string; timestamp: number }
+interface Verification { id: string; name: string; status: string }
+interface PollOption { id: string; text: string; votes: number }
+interface Poll { id: string; question: string; closesAt: number; options: PollOption[] }
+interface TransportRoute { id: string; name: string; nextArrivals: string[]; occupancy: number; suggestedAction: string }
+interface TransportData { routes: TransportRoute[] }
+interface LeaderboardRow { id: string; user: string; points: number; badges: string[] }
+interface Broadcast { message: string; severity: 'high' | 'medium' | 'low'; expiresAt: number }
+
+// Shape that normalizeIssue returns (assumed)
+interface NormalizedIssue {
+  id: string;
+  title: string;
+  description: string;
+  status: string;
+  priority: string;
+  location: string;
+  createdAt: Date | string | number;
+  lat?: number;
+  lng?: number;
+}
 
 const CitizenDashboard: React.FC = () => {
   const navigate = useNavigate();
-  const [issues, setIssues] = useState<any[]>([]);
+  const [issues, setIssues] = useState<Issue[]>([]);
 
   const [animateCards, setAnimateCards] = useState(false);
-  const [aiMatches, setAiMatches] = useState<any[]>([]);
-  const [aiAnalytics, setAiAnalytics] = useState<any>(null);
+  const [aiMatches, setAiMatches] = useState<Match[]>([]);
+  const [aiAnalytics, setAiAnalytics] = useState<AnalyticsData | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
 
-  const [payments, setPayments] = useState([]);
-  const [sensors, setSensors] = useState([]);
-  const [verifications, setVerifications] = useState([]);
-  const [broadcast, setBroadcast] = useState<any | null>(null);
-  const [polls, setPolls] = useState<any[]>([]);
-  const [transport, setTransport] = useState<any>(null);
-  const [leaderboard, setLeaderboard] = useState<any[]>([]);
-  const [myReports, setMyReports] = useState<any[]>([]);
+  const [payments, setPayments] = useState<Payment[]>([]);
+  const [sensors, setSensors] = useState<Sensor[]>([]);
+  const [verifications, setVerifications] = useState<Verification[]>([]);
+  const [broadcast, setBroadcast] = useState<Broadcast | null>(null);
+  const [polls, setPolls] = useState<Poll[]>([]);
+  const [transport, setTransport] = useState<TransportData | null>(null);
+  const [leaderboard, setLeaderboard] = useState<LeaderboardRow[]>([]);
+  const [myReports, setMyReports] = useState<Issue[]>([]);
 
   useEffect(() => {
     setAnimateCards(true);
@@ -39,16 +82,20 @@ const CitizenDashboard: React.FC = () => {
     if (!u) return;
     const q = dbQuery(dbRef(rtdb, `reports/${u.uid}`), orderByChild('timestamp'), limitToLast(50));
     const off = onValue(q, (snap) => {
-      const val = snap.val() || {};
-      const arr = Object.entries(val).map(([id, v]: any) => ({
-        id,
-        title: v.title || 'Report',
-        description: v.description || '',
-        status: v.status || 'pending',
-        priority: v.priority || 'medium',
-        location: v.location || 'Secunderabad',
-        createdAt: new Date(v.timestamp || Date.now()),
-      })).sort((a: any, b: any) => (b.createdAt as any) - (a.createdAt as any));
+      const raw = (snap.val() || {}) as Record<string, unknown>;
+      const arr: Issue[] = Object.entries(raw).map(([id, vObj]) => {
+        const v = (vObj as Record<string, unknown>);
+        const timestamp = typeof v.timestamp === 'number' ? v.timestamp : Date.now();
+        return {
+          id,
+          title: typeof v.title === 'string' ? v.title : 'Report',
+          description: typeof v.description === 'string' ? v.description : '',
+          status: typeof v.status === 'string' ? v.status : 'pending',
+            priority: typeof v.priority === 'string' ? v.priority : 'medium',
+          location: typeof v.location === 'string' ? v.location : 'Secunderabad',
+          createdAt: new Date(timestamp),
+        } as Issue;
+      }).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
       setMyReports(arr);
     });
     return () => off();
@@ -60,11 +107,17 @@ const CitizenDashboard: React.FC = () => {
     const pull = async () => {
       try {
         const arr = await fetchIssues();
-        const norm = (Array.isArray(arr) ? arr : []).map(normalizeIssue);
-        const withDist = norm.map((i: any) => ({ ...i, _dist: (i.lat && i.lng) ? haversineKm({ lat: i.lat, lng: i.lng }, SECUNDERABAD) : Infinity }));
+        const norm = (Array.isArray(arr) ? arr : []).map(normalizeIssue) as NormalizedIssue[];
+        const withDist = norm.map((i) => ({
+          ...i,
+          createdAt: i.createdAt instanceof Date ? i.createdAt : new Date(i.createdAt || Date.now()),
+          status: (['pending','in-progress','resolved'].includes(i.status) ? i.status : 'pending') as Issue['status'],
+          priority: (['low','medium','high'].includes(i.priority) ? i.priority : 'medium') as Issue['priority'],
+          _dist: (i.lat && i.lng) ? haversineKm({ lat: i.lat, lng: i.lng }, SECUNDERABAD) : Infinity
+        }));
         const chosen = withDist
-          .sort((a,b) => a._dist - b._dist)
-          .filter(i => i._dist <= 50 || i._dist === Infinity)
+          .sort((a,b) => (a._dist ?? Infinity) - (b._dist ?? Infinity))
+          .filter(i => (i._dist ?? Infinity) <= 50 || i._dist === Infinity)
           .slice(0, 5);
         if (mounted) setIssues(chosen);
       } catch {
@@ -128,12 +181,12 @@ const CitizenDashboard: React.FC = () => {
   useEffect(() => {
     fetchVerifications().then(setVerifications);
   }, []);
-  const handleApprove = async (id) => {
+  const handleApprove = async (id: string) => {
     await api.patch(`/verifications/${id}`, { status: 'approved' });
     setVerifications(vs => vs.map(v => v.id === id ? { ...v, status: 'approved' } : v));
   };
 
-  const stats = [
+  const stats: Array<{ title: string; value: string; change: string; trend: 'up' | 'down' | 'neutral'; icon: React.ReactNode; color: 'blue' | 'green' | 'yellow' | 'purple' | 'red'; }> = [
     {
       title: 'Issues Reported',
       value: '12',
@@ -202,6 +255,16 @@ const CitizenDashboard: React.FC = () => {
           ))}
         </div>
 
+        {/* Gamification Overview */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="lg:col-span-2">
+            <GamificationSummary />
+          </div>
+          <div>
+            <BadgeGallery />
+          </div>
+        </div>
+
         {/* Recent Issues */}
         <div className="bg-white rounded-xl shadow-lg p-6">
           <div className="flex items-center justify-between mb-6">
@@ -249,7 +312,7 @@ const CitizenDashboard: React.FC = () => {
             {issues.length === 0 ? (
               <div className="text-gray-500">No recent activity found.</div>
             ) : (
-              issues.slice(0, 3).map((activity: any, index: number) => (
+              issues.slice(0, 3).map((activity, index) => (
                 <div
                   key={activity.id ?? index}
                   className={`flex items-start gap-4 p-4 bg-gray-50 rounded-lg transform transition-all duration-500 ${
@@ -280,7 +343,7 @@ const CitizenDashboard: React.FC = () => {
           <h2 className="text-2xl font-bold mb-4">Public Transport Updates</h2>
           {transport ? (
             <ul className="list-disc pl-5 text-sm">
-              {transport.routes.map((r:any) => (
+              {transport.routes.map((r) => (
                 <li key={r.id} className="mb-1">
                   <span className="font-medium">{r.name}</span> — next: {r.nextArrivals.join(', ')} — occ: {r.occupancy}%
                   <div className="text-gray-600">Info: {r.suggestedAction}</div>
@@ -291,6 +354,8 @@ const CitizenDashboard: React.FC = () => {
             <div className="text-gray-500">Loading transport data…</div>
           )}
         </section>
+  {/* Smart Transport Suggestions */}
+  <TransportSuggestions />
 
         {/* AI-powered Matching and Predictive Analytics Section */}
         <section className="my-8 p-6 bg-white rounded shadow">
@@ -308,7 +373,7 @@ const CitizenDashboard: React.FC = () => {
                   <div className="text-gray-400">No matches found.</div>
                 ) : (
                   <ul className="list-disc pl-5">
-                    {aiMatches.map((match: any) => (
+                    {aiMatches.map((match) => (
                       <li key={match.id} className="mb-1">{match.name} ({match.skills ? match.skills.join(', ') : ''})</li>
                     ))}
                   </ul>
@@ -367,16 +432,16 @@ const CitizenDashboard: React.FC = () => {
               {polls.length === 0 ? (
                 <div className="text-gray-500">No active polls.</div>
               ) : (
-                polls.map((p:any) => (
+                polls.map((p) => (
                   <div key={p.id} className="border rounded p-3 mb-3">
                     <div className="font-medium">{p.question}</div>
                     <div className="text-xs text-gray-500">Closes {new Date(p.closesAt).toLocaleString()}</div>
                     <div className="mt-2 space-y-2">
-                      {p.options.map((o:any) => (
+                      {p.options.map((o) => (
                         <button key={o.id} onClick={async ()=>{
                           await api.post(`/polls/${p.id}/vote`, { optionId: o.id });
                           const res = await api.get('/polls');
-                          setPolls(res.data);
+                          setPolls(res.data as Poll[]);
                         }} className="w-full text-left px-3 py-2 bg-gray-50 hover:bg-gray-100 rounded border">
                           {o.text} — {o.votes} votes
                         </button>
@@ -389,10 +454,8 @@ const CitizenDashboard: React.FC = () => {
             <div>
               <h3 className="font-semibold mb-2">Leaderboard</h3>
               <ol className="list-decimal pl-5 text-sm">
-                {leaderboard.map((u:any, idx:number) => (
-                  <li key={u.id} className="mb-1">
-                    <span className="font-medium">{u.user}</span> — {u.points} pts <span className="text-gray-500">[{u.badges.join(', ')}]</span>
-                  </li>
+                {leaderboard.map((u) => (
+                  <li key={u.id} className="mb-1"><span className="font-medium">{u.user}</span> — {u.points} pts <span className="text-gray-500">[{u.badges.join(', ')}]</span></li>
                 ))}
               </ol>
             </div>

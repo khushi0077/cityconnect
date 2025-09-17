@@ -1,6 +1,7 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useContext } from 'react';
 import api from '../api/config';
 import { MessageCircle, X, Send, Globe2 } from 'lucide-react';
+import LocaleContext from '../contexts/locale/LocaleContext';
 
 interface ChatMessage {
   role: 'user' | 'assistant';
@@ -10,17 +11,22 @@ interface ChatMessage {
 const LANG_OPTIONS = [
   { value: 'en', label: 'English' },
   { value: 'hi', label: 'हिन्दी' },
-  { value: 'es', label: 'Español' }
+  { value: 'es', label: 'Español' },
+  { value: 'mr', label: 'मराठी' },
+  { value: 'te', label: 'తెలుగు' }
 ];
 
+type AssistantLang = 'en' | 'hi' | 'es' | 'mr' | 'te' | 'fr';
+
 const AssistantWidget: React.FC = () => {
+  const { locale } = useContext(LocaleContext) || { locale: 'en' };
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([
     { role: 'assistant', text: 'Hello! I can help you report issues, check transport updates, or vote in polls. How can I assist you today?' }
   ]);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
-  const [language, setLanguage] = useState('en');
+  const [language, setLanguage] = useState<AssistantLang>((locale as AssistantLang) || 'en');
   const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -28,6 +34,11 @@ const AssistantWidget: React.FC = () => {
       listRef.current.scrollTop = listRef.current.scrollHeight;
     }
   }, [messages, open]);
+
+  // Sync assistant language when global locale changes (but preserve user manual change)
+  useEffect(() => {
+    setLanguage(prev => (prev === locale ? locale : prev));
+  }, [locale]);
 
   const sendMessage = async () => {
     if (!input.trim()) return;
@@ -39,7 +50,7 @@ const AssistantWidget: React.FC = () => {
       const res = await api.post('/assistant', { message: userText, language });
       const reply = res.data?.reply || '…';
       setMessages(prev => [...prev, { role: 'assistant', text: reply }]);
-    } catch (e) {
+    } catch {
       setMessages(prev => [...prev, { role: 'assistant', text: 'Assistant is unavailable right now. Please try again later.' }]);
     } finally {
       setSending(false);
@@ -82,7 +93,7 @@ const AssistantWidget: React.FC = () => {
             <select
               className="text-gray-700 border rounded px-2 py-1 focus:outline-none focus:ring"
               value={language}
-              onChange={(e) => setLanguage(e.target.value)}
+              onChange={(e) => setLanguage(e.target.value as AssistantLang)}
               aria-label="Language"
             >
               {LANG_OPTIONS.map(l => (

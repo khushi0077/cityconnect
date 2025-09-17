@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import React, { useEffect, useRef } from 'react';
+import { motion, useScroll, useTransform } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Users, MapPin, Zap, Shield, Smartphone, BarChart3, Play, Star } from 'lucide-react';
 import Navbar from '../components/Navbar';
@@ -7,12 +7,13 @@ import Footer from '../components/Footer';
 
 const LandingPage: React.FC = () => {
   const navigate = useNavigate();
-  const [animateElements, setAnimateElements] = useState(false);
-  const [showFeatures, setShowFeatures] = useState(false);
-
-  useEffect(() => {
-    setAnimateElements(true);
-  }, []);
+  // animation trigger retained earlier now simplified away
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const { scrollYProgress } = useScroll({ target: containerRef, offset: ['start start','end start'] });
+  const parallaxY1 = useTransform(scrollYProgress, [0,1], [0, 180]);
+  const parallaxY2 = useTransform(scrollYProgress, [0,1], [0, 260]);
+  const parallaxOpacity = useTransform(scrollYProgress, [0,1], [1, 0]);
+  useEffect(() => { /* initial hero intro already handled by framer variants */ }, []);
 
   const features = [
     {
@@ -48,7 +49,7 @@ const LandingPage: React.FC = () => {
   ];
 
   return (
-    <div className="min-h-screen bg-white">
+  <div ref={containerRef} className="min-h-screen bg-white">
       <Navbar />
       
       {/* Hero Section */}
@@ -100,32 +101,26 @@ const LandingPage: React.FC = () => {
             className="absolute bottom-40 left-1/4 w-16 h-16 border-2 border-white border-opacity-20 rounded-full"
           />
           
-          {/* Animated cityscape background */}
-          <div className="absolute bottom-0 left-0 right-0 h-40 bg-gradient-to-t from-blue-900 to-transparent">
-            <div className="flex items-end justify-center h-full space-x-1 px-4">
-              {[...Array(25)].map((_, i) => (
+          {/* Parallax layered mesh */}
+          <motion.div style={{ y: parallaxY1, opacity: parallaxOpacity }} className="pointer-events-none absolute inset-0">
+            <div className="absolute inset-0 bg-[radial-gradient(circle_at_20%_30%,rgba(255,255,255,0.15),transparent_60%)]" />
+            <div className="absolute inset-0 bg-[radial-gradient(circle_at_80%_70%,rgba(34,197,94,0.18),transparent_65%)] mix-blend-screen" />
+          </motion.div>
+          <motion.div style={{ y: parallaxY2, opacity: parallaxOpacity }} className="pointer-events-none absolute inset-x-0 bottom-0 h-56">
+            <div className="absolute inset-0 bg-gradient-to-t from-blue-900/70 via-blue-800/20 to-transparent" />
+            <div className="absolute inset-x-0 bottom-0 flex items-end justify-center h-full space-x-1 px-4">
+              {[...Array(28)].map((_, i) => (
                 <motion.div
                   key={i}
-                  className="bg-white bg-opacity-30 rounded-t"
+                  className="bg-white/25 rounded-t"
                   initial={{ height: 0, opacity: 0 }}
-                  animate={{ 
-                    height: Math.random() * 100 + 30 + 'px',
-                    opacity: 1 
-                  }}
-                  transition={{ 
-                    duration: 1.5,
-                    delay: i * 0.05,
-                    repeat: Infinity,
-                    repeatType: "reverse",
-                    repeatDelay: Math.random() * 3
-                  }}
-                  style={{
-                    width: Math.random() * 15 + 8 + 'px'
-                  }}
+                  animate={{ height: (40 + (i % 5) * 18) + 'px', opacity: 1 }}
+                  transition={{ duration: 1.4, delay: i * 0.04, repeat: Infinity, repeatType: 'reverse', repeatDelay: 1 + (i % 7) * 0.2 }}
+                  style={{ width: (6 + (i % 4) * 3) + 'px' }}
                 />
               ))}
             </div>
-          </div>
+          </motion.div>
         </div>
         
         <div className="relative container mx-auto px-4">
@@ -148,7 +143,7 @@ const LandingPage: React.FC = () => {
               transition={{ duration: 0.8 }}
               className="text-6xl md:text-8xl font-bold mb-6 leading-tight"
             >
-              City<span className="text-green-400">Connect</span>
+              <span className="cc-gradient-text">City</span><span className="text-green-400 drop-shadow-[0_0_6px_rgba(34,197,94,0.8)]">Connect</span>
             </motion.h1>
             
             <motion.p

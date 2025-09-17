@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Menu, X, Bell, User, LogIn, Home, Users, Building, Shield, Brain, CreditCard, Camera, CheckCircle, MessageSquare, Settings } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -13,12 +13,22 @@ const Navbar: React.FC = () => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
+  const [theme, setTheme] = useState<'light'|'dark'>(() => (localStorage.getItem('cc-theme') as 'light'|'dark') || 'light');
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === 'dark') root.setAttribute('data-theme','dark'); else root.removeAttribute('data-theme');
+    localStorage.setItem('cc-theme', theme);
+  }, [theme]);
+
+  const toggleTheme = () => setTheme(prev => prev === 'light' ? 'dark' : 'light');
 
   const navItems = [
     { name: 'Home', path: '/', icon: Home },
     { name: 'Citizen Dashboard', path: '/citizen-dashboard', icon: Users },
     { name: 'Professional Dashboard', path: '/professional-dashboard', icon: Building },
-    { name: 'Authority Dashboard', path: '/authority-dashboard', icon: Shield },
+  { name: 'Authority Dashboard', path: '/authority-dashboard', icon: Shield },
+  { name: 'Leaderboard', path: '/leaderboard', icon: Users },
   ];
 
   const featureItems = [
@@ -128,6 +138,21 @@ const Navbar: React.FC = () => {
 
           {/* User Actions */}
           <div className="flex items-center space-x-4">
+            {/* Theme Toggle */}
+            <motion.button
+              whileHover={{ rotate: 20 }}
+              whileTap={{ scale: 0.9 }}
+              onClick={toggleTheme}
+              aria-label="Toggle theme"
+              className="p-2 rounded-lg bg-white/60 dark:bg-white/10 backdrop-blur-md border border-white/40 hover:bg-white/80 dark:hover:bg-white/20 transition-colors"
+            >
+              {theme === 'light' ? (
+                <span className="text-xs font-semibold">🌙</span>
+              ) : (
+                <span className="text-xs font-semibold">☀️</span>
+              )}
+            </motion.button>
+
             {user ? (
               <>
                 {/* Notifications */}
@@ -221,7 +246,7 @@ const Navbar: React.FC = () => {
               <motion.button
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.95 }}
-                onClick={() => navigate('/login')}
+                onClick={() => navigate('/select-role')}
                 className="bg-gradient-to-r from-blue-600 to-green-500 hover:from-blue-700 hover:to-green-600 text-white px-6 py-2 rounded-lg font-semibold flex items-center gap-2 transition-all duration-300 shadow-lg"
               >
                 <LogIn className="w-5 h-5" />

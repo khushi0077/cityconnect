@@ -1,6 +1,10 @@
 {
   "appId": "com.haavi.cityconnect",
   "appName": "CityConnect",
-  "webDir": "www",
-  "bundledWebRuntime": false
+  "webDir": "project/dist",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  }
 }

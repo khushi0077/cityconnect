@@ -7,7 +7,9 @@ const bodyParser = require('body-parser');
 let professionals = [
   { id: "1", name: "Dr. Sarah Johnson", skills: ["healthcare", "emergency medicine", "telemedicine"] },
   { id: "2", name: "Mike Chen", skills: ["plumbing", "electrical", "home repair"] },
-  { id: "3", name: "Lisa Rodriguez", skills: ["education", "tutoring", "child care"] }
+  { id: "3", name: "Lisa Rodriguez", skills: ["education", "tutoring", "child care"] },
+  // Added explicit electrician style professional to improve matching clarity
+  { id: "4", name: "Ravi Kumar", skills: ["electrical", "street lighting", "wiring", "maintenance"] }
 ];
 let citizens = [
   { id: "1", name: "John Smith", needs: ["healthcare", "home repair"] },
@@ -59,6 +61,8 @@ let leaderboard = [
   { id: 'u2', user: 'Maria Garcia', points: 980, badges: ['Contributor'] },
   { id: 'u3', user: 'David Wilson', points: 875, badges: ['Reporter'] }
 ];
+// Simple mock vision label source
+const VISION_LABELS = ['pothole', 'trash', 'street-light', 'water-logging', 'road-crack'];
 let broadcasts = [
   // Active broadcast example
   // { id: 'b1', message: 'Heavy rainfall alert: Avoid Riverside Rd', severity: 'high', active: true, createdAt: Date.now(), expiresAt: Date.now() + 2*3600*1000 }
@@ -123,6 +127,59 @@ expressApp.post('/api/match', async (req, res) => {
     res.json({ matches });
   } catch (error) {
     res.status(500).json({ error: 'Failed to fetch matches' });
+  }
+});
+
+// --- Issue to Professional Match Suggestions ---
+expressApp.post('/api/issue-match-suggestions', async (req, res) => {
+  try {
+    const { title = '', description = '', category = '' } = req.body || {};
+    const text = `${title} ${description} ${category}`.toLowerCase();
+    // Keyword -> canonical skill mapping (extendable)
+    const skillMap = {
+      electrical: [
+        /street\s*light|streetlight|light\s*pole|lamp\s*post|lamp\b/,
+        /bulb|led\s+light|flicker|flickering|transformer|wiring|cable|cabling/,
+        /electric(al)?|short\s*circuit|power\s*out(age)?/,
+      ],
+      'street lighting': [/street\s*light|streetlight|light\s*pole|lamp\s*post|lamp\b|public\s+lighting/],
+      plumbing: [/leak|pipe|sewer|sewage|drain|water\s+line|tap|पाइप/],
+      'home repair': [/pothole|road crack|crack|repair|maintenance/],
+      healthcare: [/injur|medical|ambulance|doctor|clinic|health|hospital/],
+      education: [/school|teacher|tuition|tutor|education|class/],
+      'child care': [/child|kids|children|creche|daycare/]
+    };
+
+    function detectNeededSkills() {
+      const needed = new Set();
+      for (const [skill, patterns] of Object.entries(skillMap)) {
+        if (patterns.some(r => r.test(text))) needed.add(skill);
+      }
+      // Semantic grouping: if street lighting detected, ensure electrical present
+      if (needed.has('street lighting')) needed.add('electrical');
+      // Fallback heuristics by category or generic words
+      if (!needed.size) {
+        if (/infrastructure|transport|light|lamp|bulb/.test(text) || /infrastructure|transport/.test(category)) needed.add('electrical');
+        if (/environment/.test(category)) needed.add('home repair');
+      }
+      return Array.from(needed);
+    }
+
+    const neededSkills = detectNeededSkills();
+    const rankings = professionals.map(p => {
+      const matches = (p.skills || []).filter(s => neededSkills.includes(s));
+      // Weighted scoring: direct street lighting match boosted
+      let base = matches.length / (neededSkills.length || 1);
+      if (matches.includes('street lighting')) base += 0.15;
+      return { id: p.id, name: p.name, totalSkills: p.skills.length, matched: matches, score: Math.min(base, 1) };
+    }).filter(r => r.matched.length > 0)
+      .sort((a, b) => b.score - a.score || b.matched.length - a.matched.length || a.name.localeCompare(b.name))
+      .slice(0, 5);
+
+    res.json({ neededSkills, professionals: rankings });
+  } catch (e) {
+    console.error('issue-match-suggestions error', e);
+    res.status(500).json({ error: 'Failed to compute match suggestions' });
   }
 });
 
@@ -419,39 +476,140 @@ expressApp.get('/api/sentiment', async (req, res) => {
   }
 });
 
-// --- Basic AI Assistant (demo) ---
+// --- Multilingual Knowledge-Based Assistant ---
+// Simple extensible knowledge base with patterns -> answers in multiple languages
+const ASSISTANT_LANGS = ['en','hi','es','mr','te'];
+
+const knowledgeBase = [
+  {
+    topic: 'about',
+    patterns: [/what\s+is\s+cityconnect/i, /about\s+city\s*connect/i, /cityconnect\s+(app|application)/i, /cityconnect काय/i, /cityconnect ఏమిటి/i],
+    answers: {
+      en: 'CityConnect is a civic engagement platform: report local issues, track resolutions, view transport info, vote in polls, and earn points & badges.',
+      hi: 'CityConnect एक नागरिक सहभागिता प्लेटफ़ॉर्म है: समस्याएँ दर्ज करें, समाधान ट्रैक करें, परिवहन जानकारी देखें, पोल में वोट करें और अंक व बैज अर्जित करें।',
+      es: 'CityConnect es una plataforma de participación cívica: reporta incidencias, sigue resoluciones, consulta transporte, vota en encuestas y gana puntos y medallas.',
+      mr: 'CityConnect हे नागरी सहभागाचे व्यासपीठ आहे: स्थानिक तक्रारी नोंदवा, निराकरणे ट्रॅक करा, परिवहन माहिती पाहा, मतदान करा आणि गुण व बॅज मिळवा.',
+      te: 'CityConnect ఒక పౌర భాగస్వామ్య వేదిక: సమస్యలను నివేదించండి, పరిష్కారాలను ట్రాక్ చేయండి, రవాణా సమాచారం చూడండి, పోల్స్‌లో ఓటు వేయండి, పాయింట్లు & బ్యాడ్జ్లు సంపాదించండి.'
+    }
+  },
+  {
+    topic: 'report_issue',
+    patterns: [/how\s+to\s+report/i, /report\s+issue/i, /शिकायत/i, /तक्रार/i, /సమస్య.*నివేద/i],
+    answers: {
+      en: 'Use the Report Issue page: add a clear title, description, location (map or auto), and photo evidence for faster action.',
+      hi: 'रिपोर्ट इश्यू पेज पर जाएँ: शीर्षक, विवरण, स्थान (मानचित्र/ऑटो) और फ़ोटो जोड़ें—इससे तेज़ कार्रवाई होती है।',
+      es: 'Ve a Report Issue: añade título, descripción, localización y una foto para agilizar la respuesta.',
+      mr: '"Report Issue" पृष्ठ वापरा: शीर्षक, वर्णन, स्थान आणि फोटो जोडल्यास जलद कार्यवाही मिळते.',
+      te: 'Report Issue పేజీకి వెళ్లి: శీర్షిక, వివరణ, స్థానం, ఫోటో జోడించండి — ఇది వేగంగా చర్యకు సహాయపడుతుంది.'
+    }
+  },
+  {
+    topic: 'gamification',
+    patterns: [/points/i, /badges/i, /leaderboard/i, /अंक/i, /पॉइंट/i, /गुण/i, /పాయింట్/i],
+    answers: {
+      en: 'You earn points for reporting issues, voting in polls, and sustained engagement. Badges unlock at milestones; see the Leaderboard for top contributors.',
+      hi: 'आपको अंक समस्याएँ दर्ज करने, पोल में वोट करने और निरंतर भागीदारी पर मिलते हैं। माइलस्टोन पर बैज अनलॉक होते हैं; टॉप योगदानकर्ताओं के लिए लीडरबोर्ड देखें।',
+      es: 'Ganas puntos por reportar incidencias, votar y participar. Las medallas se desbloquean con hitos; consulta el Leaderboard.',
+      mr: 'तक्रारी नोंदवणे, मतदान करणे आणि सातत्यपूर्ण सहभाग यासाठी गुण मिळतात. माइलस्टोनवर बॅज अनलॉक होतात; लीडरबोर्ड पाहा.',
+      te: 'సమస్యలు నివేదించడం, పోల్స్‌లో ఓటు వేయడం, నిరంతర భాగస్వామ్యంతో పాయింట్లు వస్తాయి. మైల్స్‌టోన్‌ల వద్ద బ్యాడ్జ్‌లు అన్‌లాక్ అవుతాయి; లీడర్‌బోర్డ్ చూడండి.'
+    }
+  },
+  {
+    topic: 'transport',
+    patterns: [/bus/i, /metro/i, /train/i, /transport/i, /परिवहन/i, /बस/i, /रेल्वे/i, /बस.*वेळ/i, /బస్/i, /మెట్రో/i],
+    answers: {
+      en: 'Transport section shows dynamic routes, next arrivals, occupancy and suggestions. Ask: "bus status" or check dashboard widgets.',
+      hi: 'परिवहन अनुभाग में रूट, अगली आगमन समय, भीड़ और सुझाव दिखते हैं। "बस स्टेटस" पूछ सकते हैं या डैशबोर्ड देखें।',
+      es: 'La sección de transporte muestra rutas, próximas llegadas, ocupación y sugerencias. Puedes preguntar: "estado bus".',
+      mr: 'परिवहन विभागात मार्ग, पुढील आगमन, गर्दी आणि सूचनांची माहिती असते. "बस स्थिती" विचारा किंवा डॅशबोर्ड पहा.',
+      te: 'రవాణా విభాగం మార్గాలు, తదుపరి రాకలు, ఆక్యుపెన్సీ & సూచనలు చూపుతుంది. "bus status" అని అడగవచ్చు లేదా డ్యాష్‌బోర్డ్ చూడండి.'
+    }
+  },
+  {
+    topic: 'privacy',
+    patterns: [/privacy/i, /data\s+use/i, /security/i, /सुरक्षा/i, /गोपनीयता/i, /privacy policy/i],
+    answers: {
+      en: 'Only necessary data (issue details, basic profile) is stored. Location is optional; media is used solely for issue resolution. Future versions may add granular controls.',
+      hi: 'केवल ज़रूरी डेटा (समस्या विवरण, बुनियादी प्रोफ़ाइल) सुरक्षित होता है। स्थान वैकल्पिक है; मीडिया सिर्फ़ समाधान हेतु उपयोग होता है। भविष्य में अधिक नियंत्रक विकल्प आएंगे।',
+      es: 'Solo almacenamos datos necesarios (detalle de incidencia, perfil básico). Ubicación es opcional; las fotos solo ayudan a resolver.',
+      mr: 'फक्त आवश्यक डेटा (तक्रार माहिती, मूलभूत प्रोफाइल) जतन केला जातो. लोकेशन वैकल्पिक आहे; फोटो फक्त निराकरणासाठी वापरले जातात.',
+      te: 'అవసరమైన డేటా మాత్రమే (సమస్య వివరాలు, ప్రాథమిక ప్రొఫైల్) నిల్వ. స్థానం ఐచ్ఛికం; మీడియా సమస్య పరిష్కారానికే ఉపయోగిస్తుంది.'
+    }
+  },
+  {
+    topic: 'help',
+    patterns: [/^help$/i, /help\b/i, /madad/i, /ayuda/i, /सहायता/i, /मदत/i, /సహాయం/i],
+    answers: {
+      en: 'I can help you: report issues, view transport, vote in polls, see gamification stats, or check civic sentiment. Ask: "how to report" or "points".',
+      hi: 'मैं आपकी मदद कर सकता हूँ: समस्या दर्ज करें, परिवहन देखें, पोल में वोट करें, गेमिफिकेशन आँकड़े देखें। पूछें: "कैसे रिपोर्ट करें" या "अंक"।',
+      es: 'Puedo ayudarte: reportar, transporte, votar en encuestas, gamificación. Pregunta: "cómo reportar" o "puntos".',
+      mr: 'मी मदत करू शकतो: तक्रार नोंदवा, परिवहन पाहा, मतदान करा, गुण पहा. विचारा: "तक्रार कशी" किंवा "गुण".',
+      te: 'నేను సహాయపడగలను: సమస్య నివేదించు, రవాణా చూడండి, పోల్స్‌లో ఓటు వేయండి, పాయింట్లు చూడండి. అడగండి: "how to report" లేదా "points".'
+    }
+  }
+];
+
+const genericReplies = {
+  en: { unknown: 'I logged your message. Try asking about points, reporting, transport, or type "help".' },
+  hi: { unknown: 'मैंने आपका संदेश दर्ज कर लिया। "help" या "अंक" / "रिपोर्ट" पूछें।' },
+  es: { unknown: 'He registrado tu mensaje. Pregunta por puntos, reportar, transporte o escribe "help".' },
+  mr: { unknown: 'मी तुमचा संदेश नोंदवला आहे. "help", "गुण" किंवा "तक्रार" विचारा.' },
+  te: { unknown: 'మీ సందేశం నమోదైంది. "help", "points" లేదా "report" అడగండి.' }
+};
+
+function matchTopic(text) {
+  for (const entry of knowledgeBase) {
+    if (entry.patterns.some(p => p.test(text))) return entry;
+  }
+  return null;
+}
+
 expressApp.post('/api/assistant', async (req, res) => {
   try {
     const { message = '', language = 'en' } = req.body || {};
-    const replies = {
-      en: {
-        help: 'I can help you report issues, check transport schedules, or vote in polls. Try: "Report streetlight issue" or "Next buses near me".',
-        unknown: 'Thanks for your message. I have noted it and will route it to the right service.'
-      },
-      hi: {
-        help: 'मैं आपकी मदद कर सकता हूँ—शिकायत दर्ज करें, परिवहन शेड्यूल देखें या मतदान करें। कोशिश करें: "स्ट्रीटलाइट शिकायत दर्ज करें" या "मेरे पास अगली बस"।',
-        unknown: 'धन्यवाद। हमने आपका संदेश दर्ज कर लिया है और संबंधित सेवा को भेज रहे हैं।'
-      },
-      es: {
-        help: 'Puedo ayudarte a reportar problemas, revisar horarios de transporte o votar en encuestas. Intenta: "Reportar luz de calle" o "Próximos buses cerca".',
-        unknown: 'Gracias por tu mensaje. Lo he registrado y lo enviaré al servicio adecuado.'
-      }
-    };
-    const pack = replies[language] || replies.en;
-    const lower = String(message).toLowerCase();
-    let response;
-    if (lower.includes('help') || lower.includes('ayuda') || lower.includes('madad') || lower.includes('सहायता')) {
-      response = pack.help;
-    } else if (lower.includes('bus') || lower.includes('metro') || lower.includes('train')) {
-      response = 'Fetching transport data... You can also view schedules on the Authority Dashboard > Transport.';
-    } else if (lower.includes('report')) {
-      response = 'To report an issue, go to Report Issue and include a photo + location for faster resolution.';
-    } else {
-      response = pack.unknown;
+    const lang = ASSISTANT_LANGS.includes(language) ? language : 'en';
+    const lower = String(message).trim().toLowerCase();
+    if (!lower) {
+      return res.json({ reply: (genericReplies[lang] || genericReplies.en).unknown });
     }
-    res.json({ reply: response });
+
+    const matched = matchTopic(lower);
+    if (matched) {
+      const answer = matched.answers[lang] || matched.answers.en;
+      return res.json({ reply: answer, topic: matched.topic });
+    }
+    // fallback heuristics for transport keywords not covered
+    if (/\b(bus|metro|train|transport)\b/.test(lower)) {
+      return res.json({ reply: (knowledgeBase.find(k=>k.topic==='transport').answers[lang]) });
+    }
+    const pack = genericReplies[lang] || genericReplies.en;
+    return res.json({ reply: pack.unknown });
   } catch (e) {
+    console.error('Assistant error', e);
     res.status(500).json({ error: 'Assistant failed' });
+  }
+});
+
+// --- Vision classification endpoint (mock) ---
+expressApp.post('/api/vision/classify', async (req, res) => {
+  try {
+    const { images = [] } = req.body || {};
+    if (!Array.isArray(images) || images.length === 0) {
+      return res.status(400).json({ error: 'images (array) required' });
+    }
+    const result = {};
+    images.forEach(url => {
+      // Pick 1-2 random labels deterministically-ish by hashing the URL length
+      const count = (url.length % 2) + 1;
+      const labels = [...VISION_LABELS]
+        .sort(() => 0.5 - Math.random())
+        .slice(0, count)
+        .map((label, i) => ({ label, confidence: 0.6 + Math.random() * 0.35 - i * 0.1 }));
+      result[url] = labels;
+    });
+    res.json({ classifications: result });
+  } catch (e) {
+    res.status(500).json({ error: 'Vision classify failed' });
   }
 });
 
